@@ -20,8 +20,51 @@ def normalize_text(text: Any) -> str:
     return text
 
 
+CITY_ALIAS_MAP = {
+    "tartto": "tartu",
+    "tarton": "tartu",
+    "iskodra": "shkoder",
+    "shkodra": "shkoder",
+    "katanya": "catania",
+    "selanik": "thessaloniki",
+    "londra": "london",
+    "atina": "athens",
+    "varsova": "warsaw",
+    "warszawa": "warsaw",
+    "bukres": "bucharest",
+    "bucuresti": "bucharest",
+    "viyana": "vienna",
+    "wien": "vienna",
+    "prag": "prague",
+    "praha": "prague",
+    "kopenhag": "copenhagen",
+    "kobenhavn": "copenhagen",
+    "bruksel": "brussels",
+    "bruxelles": "brussels",
+    "lizbon": "lisbon",
+    "lisboa": "lisbon",
+    "roma": "rome",
+    "milano": "milan",
+    "cenevre": "geneva",
+    "geneve": "geneva",
+    "goteborg": "gothenburg",
+    "deauge": "daegu",
+    "luzern": "lucerne",
+    "munih": "munich",
+    "munchen": "munich",
+    "koln": "cologne",
+    "zuri": "zurich",
+    "zurih": "zurich",
+    "belgrad": "belgrade",
+    "beograd": "belgrade",
+    "sofya": "sofia",
+    "budapeste": "budapest",
+    "yas": "iasi",
+}
+
+
 def extract_primary_city_slug(city: str, country_name: str = "") -> str:
-    """Şehir bilgisinden parantez içi tesis adlarını ve geçersiz yer tutucuları temizler."""
+    """Şehir bilgisinden parantez içi tesis adlarını ve geçersiz yer tutucuları temizler, eşanlamlı şehirleri standartlaştırır."""
     if not city or not isinstance(city, str):
         return ""
     c_clean = re.sub(r"\(.*?\)", "", city).strip()
@@ -35,11 +78,14 @@ def extract_primary_city_slug(city: str, country_name: str = "") -> str:
             )
     c_clean = re.split(r"[\-\/]", c_clean)[0].strip()
     slug = normalize_text(c_clean)
+    slug = CITY_ALIAS_MAP.get(slug, slug)
     invalid_slugs = {
         "", "na", "n-a", "none", "null", "tbd", "tbc", "tba", "ybd", "unknown",
         "belirlenecek", "belirsiz", "to-be-determined", "to-be-announced", "to-be-confirmed",
         "not-specified", "unspecified", "not-announced", "various", "multiple",
         "a-determiner", "por-determinar", "da-definire", "avrupa", "uluslararasi",
+        "italya", "italia", "italy", "ispanya", "espana", "spain", "almanya", "germany",
+        "deutschland", "danimarka", "denmark", "fransa", "france", "portekiz", "portugal",
         normalize_text(country_name),
     }
     return "" if slug in invalid_slugs else slug
@@ -75,7 +121,7 @@ def is_valid_competition_title(title: str) -> bool:
         "u12", "u14", "u16", "u18", "u20", "u23", "küçükler", "yıldızlar", "gençler",
         "meb okullar", "okul-sgm", "anadolu yıldızlar", "gençlik kupası", "para-atlet", "paralimpik",
         "24 hour", "24-hour", "24h ", "24 ore", "km 100", "100 km", "100km",
-        "100 mile", "100-mile", "50 mile", "50-mile",
+        "km 50", "50 km", "50km", "100 mile", "100-mile", "50 mile", "50-mile",
         "1^ prova", "2^ prova", "3^ prova", "trofeo delle regioni"
     ]
     if any(sbp in t_lower for sbp in strict_blocked_phrases):
@@ -139,27 +185,27 @@ def _detect_discipline_subtype(title_norm: str) -> str:
         return "INDOOR-COMBINEES" if is_indoor else "COMBINEES"
     if any(w in title_norm for w in ["marche", "walk", "yuruyus", "gehen", "bahngehen", "strassengehen", "marcha", "marcia", "chod", "chuzi", "chuze"]):
         return "INDOOR-MARCHE" if is_indoor else "MARCHE"
-    if any(w in title_norm for w in ["5k", "5-km", "5km", "km-5"]):
+    if any(w in title_norm for w in ["24h", "24-hour", "24-ore", "100km", "km-100", "50km", "km-50", "50-mile", "50mile", "100-mile", "ultra"]):
+        return "ULTRA-ROAD"
+    if re.search(r"(?:^|-)(5k|5-km|5km|km-5)(?:$|-)", title_norm):
         return "5K-ROAD"
-    if any(w in title_norm for w in ["10k", "10-km", "10km", "km-10"]):
+    if re.search(r"(?:^|-)(10k|10-km|10km|km-10)(?:$|-)", title_norm):
         return "10K-ROAD"
     if any(w in title_norm for w in ["10-mile", "10m-road"]):
         return "10M-ROAD"
-    if any(w in title_norm for w in ["10000m", "10-000m", "10000-m"]):
+    if any(w in title_norm for w in ["10000m", "10-000m", "10000-m", "festa-dei-10000"]):
         return "10000M-TRACK"
-    if any(w in title_norm for w in ["24h", "24-hour", "24-ore", "100km", "50km", "50-mile", "50mile", "100-mile", "ultra"]):
-        return "ULTRA-ROAD"
     if any(w in title_norm for w in ["milla", "1-mile", "mile-road", "road-mile"]):
         return "1M-ROAD"
     if any(w in title_norm for w in ["half-marathon", "halbmarathon", "meia-maratona", "media-maraton", "maratonina", "semi-marathon", "mezza-maratona", "21k"]):
         return "HALF-MARATHON"
     if any(w in title_norm for w in ["road-relay", "relais-sur-route", "strassenstaffel"]) or ("relay" in title_norm and "road" in title_norm):
         return "ROAD-RELAY"
-    if any(w in title_norm for w in ["mountain", "trail", "dag", "berg", "montagna", "montana", "fell", "emmtr", "emamr", "emorr", "off-road"]):
+    if any(w in title_norm for w in ["mountain", "trail", "dag", "berg", "montagna", "montana", "fell", "emmtr", "emamr", "emorr", "off-road", "do-vrchu"]):
         return "MOUNTAIN-TRAIL"
-    if any(w in title_norm for w in ["marathon", "maraton", "maratona", "42k", "yol-kosusu", "road", "yol", "strada", "ruta", "estrada"]):
+    if any(w in title_norm for w in ["marathon", "maraton", "maratona", "maratonie", "maratonu", "42k", "yol-kosusu", "road", "yol", "strada", "ruta", "estrada"]):
         return "MARATHON-ROAD"
-    if any(w in title_norm for w in ["team-dm", "team-championship", "club-championship", "interclubs", "societari", "clubes"]):
+    if any(w in title_norm for w in ["team-dm", "team-championship", "club-championship", "interclubs", "societari", "cds-master", "c-d-s", "clubes"]):
         return "TEAM"
     if any(w in title_norm for w in ["relay", "relais", "staffel", "staffette", "relevos"]):
         return "TRACK-RELAY"
@@ -193,16 +239,25 @@ def get_canonical_key(title_or_comp: Any, start_date: str = "", country: str = "
             return f"EUROPE-{year}-WMG"
         return f"WORLD-{year}-{subtype}"
 
-    if any(w in title_norm for w in ["world-masters", "wma-", "-wma", "wmg", "dunya-master"]):
+    if any(w in title_norm for w in [
+        "world-masters", "wma-", "-wma", "wmg", "dunya-master",
+        "mistrzostwa-swiata", "mistrovstvi-sveta", "weltmeisterschaft",
+        "championnats-du-monde", "campeonato-mundial", "campionati-mondiali"
+    ]):
         if subtype == "ACIK-SAHA" and ("gainesville" in city_core or "gainesville" in title_norm or date_part.startswith("2027-03")):
             subtype = "SALON"
         return f"WORLD-{year}-{subtype}"
 
-    is_ema_league = any(w in title_norm for w in ["ema-league", "ema-ligi", "meeting-europeen", "speed-masters"])
+    is_ema_league = any(w in title_norm for w in [
+        "ema-league", "ema-ligi", "ema-liiga", "ema-circuit",
+        "meeting-europeen", "speed-masters", "kevek-open", "amber-spikes", "etna-masters"
+    ])
     if not is_ema_league and any(
         w in title_norm
         for w in [
             "european-masters", "european-stadia", "avrupa-master",
+            "mistrzostwa-europy", "mistrovstvi-evropy", "europameisterschaft",
+            "championnats-deurope", "championnat-deurope", "campeonato-de-europa", "campionati-europei",
             "emaci", "emacs", "emacns", "emmtrc", "emamrc", "emorrc",
             "ema-marathon", "ema-mountain", "ema-indoor", "ema-stadia", "ema-non-stadia", "ema-off-road", "ema-championship"
         ]
@@ -213,14 +268,10 @@ def get_canonical_key(title_or_comp: Any, start_date: str = "", country: str = "
         return f"BALKAN-{year}-{subtype}"
 
     if is_ema_league:
-        city_map = {
-            "iskodra": "SHKODER",
-            "katanya": "CATANIA",
-            "selanik": "THESSALONIKI",
-            "londra": "LONDON",
-        }
-        loc_part = city_map.get(city_core, city_core.upper()) if city_core else date_part
-        if "kingston" in title_norm or "weir-archer" in title_norm or "bob-lewis" in title_norm:
+        loc_part = city_core.upper() if city_core else date_part
+        if "tartu" in title_norm or "tartto" in title_norm or "tarton" in title_norm or "kevek" in title_norm:
+            loc_part = "TARTU"
+        elif "kingston" in title_norm or "weir-archer" in title_norm or "bob-lewis" in title_norm:
             loc_part = "KINGSTON"
         elif loc_part == "LONDON" and ("indoor" in title_norm or "salon" in title_norm or "lee-valley" in title_norm):
             loc_part = "LONDON-INDOOR"
@@ -232,11 +283,11 @@ def get_canonical_key(title_or_comp: Any, start_date: str = "", country: str = "
         return f"BALTIC-{year}-{subtype}"
     if "oceania-masters" in title_norm or "oma-" in title_norm:
         return f"OCEANIA-{year}-{subtype}"
-    if "asia-masters" in title_norm or "asian-masters" in title_norm:
+    if any(w in title_norm for w in ["asia-masters", "asian-masters", "asya-master"]):
         return f"ASIA-{year}-{subtype}"
-    if "sudamericano" in title_norm or "south-american-masters" in title_norm or "asudama" in title_norm:
+    if "sudamericano" in title_norm or "south-american-masters" in title_norm or "guney-amerika-master" in title_norm or "asudama" in title_norm:
         return f"SUDAMERICA-{year}-{subtype}"
-    if "african-masters" in title_norm or "afma" in title_norm:
+    if ("african-masters" in title_norm and "south-african" not in title_norm) or "afrika-master" in title_norm or "afma" in title_norm:
         return f"AFRICA-{year}-{subtype}"
     if "nccma" in title_norm:
         return f"NCCMA-{year}-{subtype}"
@@ -249,18 +300,23 @@ def get_canonical_key(title_or_comp: Any, start_date: str = "", country: str = "
                 "championship", "champs", "sampiyona", "championnat", "meisterschaft",
                 "campeonato", "campionat", "mistrzostwa", "kampioenschap", "mesterskap",
                 "masterskap", "mestaruuskilpailut", "prvenstvo", "bajnoksag", "ulusal",
-                "national", "turkiye-master", "british-masters", "bmaf", "nk-masters",
+                "national", "turkiye-master", "masterler-turkiye", "masterlar-salon-turkiye",
+                "british-masters", "bmaf", "nk-masters",
                 "nk-indoor", "sm-hallit", "sm-kilpailut", "sm-yleisurheilu", "sm-maasto",
                 "masters-outdoor", "masters-indoor", "ism-veteraner", "sm-veteraner",
                 "nm-veteraner", "nm-masters", "dm-masters", "mcr-veteranu", "mcr-a-msr",
-                "mistrovstvi", "majstrovstva", "bk-cb-masters"
+                "mistrovstvi", "majstrovstva", "bk-cb-masters", "cds-master", "c-d-s"
             ]
         )
         and not any(
             w in title_norm
             for w in [
                 "bw-", "baden", "norddeutsch", "westfal", "bayern", "hessen",
-                "rheinland", "landes", "bolgesel", "regional", "north-island", "south-island"
+                "rheinland", "landes", "bolgesel", "regional", "north-island", "south-island",
+                "vetrarmot", "selfossstokkmot", "stokkmot", "veteraniada", "meeting",
+                "jumps-meet", "masters-meet", "cupa-", "memorial", "mezistatni-utkani",
+                "virginia", "california", "new-york", "new-england", "mid-atlantic",
+                "texas", "florida", "ohio", "georgia", "potomac", "open-and-masters"
             ]
         )
     )

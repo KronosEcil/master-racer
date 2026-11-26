@@ -443,6 +443,65 @@ def run_scraper(dry_run: bool = False, export_path: Optional[str] = None):
                 filtered_scraped.append(c)
             all_scraped = filtered_scraped
 
+            # Çapraz Tekilleştirme (all_scraped <-> existing_comps):
+            # Taramadan gelen bir yarışma, mevcut veritabanındaki farklı ID'li bir kayıtla aynı ülke + aynı şehir + ±2 gün
+            # içinde çakışıyorsa (farklı dilde başlık veya Meet/Championship farkı nedeniyle farklı ID üretilmişse),
+            # yüksek öncelikli kanonik ID'yi koru, düşük öncelikli kopyayı veritabanından sil veya taramadan atla!
+            def _id_priority(cid: str) -> int:
+                if cid.startswith(("world-", "europe-", "balkan-", "nordic-", "baltic-", "asia-", "oceania-", "sudamerica-", "africa-", "nccma-")):
+                    return 0
+                if "-ema-league-" in cid:
+                    return 1
+                if "-masterlar-" in cid:
+                    return 2
+                return 3
+
+            from datetime import date as _cross_date
+            cross_filtered_scraped: List[Competition] = []
+            for c in all_scraped:
+                if c.id in existing_comps:
+                    cross_filtered_scraped.append(c)
+                    continue
+                c_city = extract_primary_city_slug(c.city, c.country_name)
+                c_country = (c.country or "").strip().upper()
+                try:
+                    c_dt = _cross_date.fromisoformat(c.start_date[:10])
+                except Exception:
+                    cross_filtered_scraped.append(c)
+                    continue
+
+                matched_existing_id = None
+                for ex_id, ex_data in list(existing_comps.items()):
+                    ex_country = str(ex_data.get("country", "")).strip().upper()
+                    ex_city = extract_primary_city_slug(str(ex_data.get("city", "")), str(ex_data.get("country_name", "")))
+                    ex_s = str(ex_data.get("start_date", ""))[:10]
+                    try:
+                        ex_dt = _cross_date.fromisoformat(ex_s)
+                    except Exception:
+                        continue
+                    day_gap = abs((c_dt - ex_dt).days)
+                    same_city_close_date = (c_country == ex_country and c_city and c_city == ex_city and day_gap <= 2)
+                    if same_city_close_date:
+                        matched_existing_id = ex_id
+                        break
+
+                if matched_existing_id:
+                    if _id_priority(c.id) < _id_priority(matched_existing_id) and existing_comps[matched_existing_id].get("verified") is not True:
+                        try:
+                            db.collection(ScraperConfig.FIRESTORE_COLLECTION).document(matched_existing_id).delete()
+                            existing_comps.pop(matched_existing_id, None)
+                            logger.info(f"🗑️ [ÇAPRAZ MÜKERRER ESKİ KAYIT SİLİNDİ] {matched_existing_id} -> yeni kanonik: {c.id}")
+                            deleted_count += 1
+                        except Exception as e:
+                            logger.error(f"Çapraz mükerrer silme hatası ({matched_existing_id}): {e}")
+                        cross_filtered_scraped.append(c)
+                    else:
+                        logger.info(f"⏭️ [ÇAPRAZ MÜKERRER TARAMA ATLANDI] {c.id} ({c.title}) -> mevcut kayıt korundu: {matched_existing_id}")
+                        continue
+                else:
+                    cross_filtered_scraped.append(c)
+            all_scraped = cross_filtered_scraped
+
     # Toplu veritabanı yenilemesinde veya ilk temel rozet sıfırlamasında bildirim gönderme
     new_candidates = sum(1 for c in all_scraped if c.id not in existing_comps and c.status != "completed")
     allow_push_notifications = (new_candidates <= 10) and badges_baseline_reset
