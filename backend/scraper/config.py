@@ -26,10 +26,12 @@ class Competition(BaseModel):
     location_changed: bool = Field(default=False, description="Yarışmanın yerinin/şehrinin değiştiğini belirtir")
     old_start_date: Optional[str] = Field(default=None, description="Tarih değiştiyse eski başlangıç tarihi")
     old_location: Optional[str] = Field(default=None, description="Konum değiştiyse eski konum/şehir bilgisi")
+    badge_set_at: Optional[str] = Field(default=None, description="Yeni/Tarih/Konum etiketinin eklendiği zaman (ISO 8601)")
     created_at: str = Field(default="", description="Kayıt oluşturulma zamanı (ISO 8601)")
     updated_at: str = Field(default="", description="Son güncelleme zamanı (ISO 8601)")
 
 class ScraperConfig:
+    BADGE_TTL_DAYS = 3
     FIRESTORE_COLLECTION = os.getenv("FIRESTORE_COLLECTION", "competitions")
     FIREBASE_CREDENTIALS_JSON = os.getenv("FIREBASE_CREDENTIALS_JSON", "")
     FIREBASE_CREDENTIALS_PATH = os.getenv("FIREBASE_CREDENTIALS_PATH", "serviceAccountKey.json")

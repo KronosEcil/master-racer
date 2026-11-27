@@ -516,7 +516,8 @@ def run_scraper(dry_run: bool = False, export_path: Optional[str] = None):
             continue
 
         is_past_archive = comp.status == "completed"
-        comp.updated_at = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(timezone.utc).isoformat()
+        comp.updated_at = now_iso
         if not badges_baseline_reset or is_past_archive:
             # Temel referans (baseline) kurulumunda veya geçmiş arşiv yarışmalarında Yeni / Güncellendi etiketi gösterme
             comp.is_new = False
@@ -524,12 +525,14 @@ def run_scraper(dry_run: bool = False, export_path: Optional[str] = None):
             comp.location_changed = False
             comp.old_start_date = None
             comp.old_location = None
+            comp.badge_set_at = None
             should_notify = False
             logger.info(f"🔄 [{'ARŞİV EKLENDİ' if is_past_archive else 'TEMEL KAYIT GÜNCELLENDİ'}] {comp.title} ({comp.start_date}) - {comp.city}, {comp.country_name}")
         elif change_type == "NEW":
             comp.is_new = True
             comp.date_changed = False
             comp.location_changed = False
+            comp.badge_set_at = now_iso
             logger.info(f"✨ [YENİ YARIŞMA] {comp.title} ({comp.start_date}) - ID: {comp.id}")
         elif change_type == "DATE_CHANGED":
             comp.date_changed = True
@@ -537,17 +540,20 @@ def run_scraper(dry_run: bool = False, export_path: Optional[str] = None):
             old_end = existing.get("end_date") if existing else None
             comp.is_new = existing.get("is_new", False) if existing else False
             comp.location_changed = existing.get("location_changed", False) if existing else False
+            comp.badge_set_at = now_iso
             logger.warning(f"⚠️ [TARİH GÜNCELLENDİ] {comp.title} -> Yeni: {comp.start_date}..{comp.end_date} (Eski: {comp.old_start_date}..{old_end})")
         elif change_type == "LOCATION_CHANGED":
             comp.location_changed = True
             comp.old_location = f"{existing.get('city', '')}, {existing.get('country_name', '')}".strip(", ") if existing else None
             comp.is_new = existing.get("is_new", False) if existing else False
             comp.date_changed = existing.get("date_changed", False) if existing else False
+            comp.badge_set_at = now_iso
             logger.warning(f"📍 [KONUM GÜNCELLENDİ] {comp.title} -> Yeni: {comp.city}, {comp.country_name} (Eski: {comp.old_location})")
         else:
             comp.is_new = existing.get("is_new", False) if existing else False
             comp.date_changed = existing.get("date_changed", False) if existing else False
             comp.location_changed = existing.get("location_changed", False) if existing else False
+            comp.badge_set_at = (existing.get("badge_set_at") or existing.get("updated_at")) if existing else None
             logger.info(f"🔄 [GÜNCELLENDİ] {comp.title}")
 
         # Firestore'a Yaz
@@ -631,10 +637,13 @@ def run_scraper(dry_run: bool = False, export_path: Optional[str] = None):
         except Exception as e:
             logger.error(f"Eski alan temizleme hatası: {e}")
 
-    # 5. GEÇMİŞ YARIŞMALAR ARŞİVİ KORUMASI & TARİHİ GEÇENLERİ 'completed' OLARAK İŞARETLEME
+    # 5. GEÇMİŞ YARIŞMALAR ARŞİVİ KORUMASI & 3 GÜNLÜK ETİKET SÜRESİ (TTL) TEMİZLİĞİ
     if db and not dry_run:
-        today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        now_utc = datetime.now(timezone.utc)
+        today_iso = now_utc.strftime("%Y-%m-%d")
+        ttl_seconds = ScraperConfig.BADGE_TTL_DAYS * 86400
         archived_updates = 0
+        expired_badge_count = 0
         try:
             col_ref = db.collection(ScraperConfig.FIRESTORE_COLLECTION)
             for doc in col_ref.stream():
@@ -646,10 +655,44 @@ def run_scraper(dry_run: bool = False, export_path: Optional[str] = None):
                 country_str = str(d.get("country", "")).strip().upper()
                 doc_updates = {}
 
-                # Tarihi geçmiş yarışmaları silmeden kalıcı arşiv ('completed') statüsüne geçir
-                if e_date and e_date < today_iso and d.get("status") != "completed":
-                    doc_updates["status"] = "completed"
-                    doc_updates["is_new"] = False
+                has_any_badge = bool(d.get("is_new") or d.get("date_changed") or d.get("location_changed"))
+
+                # Tarihi geçmiş yarışmaları silmeden kalıcı arşiv ('completed') statüsüne geçir ve tüm etiketleri temizle
+                if e_date and e_date < today_iso:
+                    if d.get("status") != "completed":
+                        doc_updates["status"] = "completed"
+                    if has_any_badge:
+                        doc_updates.update({
+                            "is_new": False,
+                            "date_changed": False,
+                            "location_changed": False,
+                            "old_start_date": None,
+                            "old_location": None,
+                            "badge_set_at": None,
+                        })
+                elif has_any_badge:
+                    # Yeni Eklendi / Tarih Değişti / Konum Değişti etiketlerini en fazla 3 gün (72 saat) tut
+                    raw_ts = str(d.get("badge_set_at") or d.get("updated_at") or d.get("created_at") or "").strip()
+                    is_expired = True
+                    if raw_ts:
+                        try:
+                            parsed_ts = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+                            if parsed_ts.tzinfo is None:
+                                parsed_ts = parsed_ts.replace(tzinfo=timezone.utc)
+                            age_sec = (now_utc - parsed_ts).total_seconds()
+                            is_expired = age_sec >= ttl_seconds
+                        except Exception:
+                            is_expired = True
+                    if is_expired:
+                        doc_updates.update({
+                            "is_new": False,
+                            "date_changed": False,
+                            "location_changed": False,
+                            "old_start_date": None,
+                            "old_location": None,
+                            "badge_set_at": None,
+                        })
+                        expired_badge_count += 1
 
                 # Başlığında "kansai" geçmeyen bir Masters Games kaydında eski hatadan Kansai/JP kalmışsa başlıktan gerçek ülkesini/şehrini bul
                 if ("masters games" in t_low or "wmg" in t_low) and "kansai" not in t_low and ("kansai" in c_str.lower() or country_str == "JP"):
@@ -670,7 +713,10 @@ def run_scraper(dry_run: bool = False, export_path: Optional[str] = None):
                     col_ref.document(doc.id).update(doc_updates)
                     archived_updates += 1
             if archived_updates:
-                logger.info(f"📚 [ARŞİV & KONUM GÜNCELLEMESİ] {archived_updates} yarışma kaydı arşiv/konum açısından güncellendi.")
+                logger.info(
+                    f"📚 [ARŞİV & ETİKET TEMİZLİĞİ] {archived_updates} kayıt güncellendi "
+                    f"(3 günü dolan {expired_badge_count} yarışmanın Yeni/Değişti etiketi kaldırıldı)."
+                )
         except Exception as e:
             logger.warning(f"Arşiv statü güncelleme uyarısı: {e}")
 
