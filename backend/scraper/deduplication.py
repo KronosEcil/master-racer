@@ -175,9 +175,9 @@ def _detect_discipline_subtype(title_norm: str) -> str:
         return "CROSS-RELAY" if any(r in title_norm for r in ["relay", "relais", "staffel", "stafett", "relevos", "staffette"]) else "CROSS"
     if any(w in title_norm for w in ["prove-multiple", "combin", "coklu", "decathlon", "heptathlon", "indoor-pentathlon", "pentathlon-indoor", "hallen-mehrkampf", "mehrkampf-halle", "viceboj"]):
         return "INDOOR-COMBINEES" if is_indoor else "COMBINEES"
-    if any(w in title_norm for w in ["throw", "atma", "winterwurf", "wurf", "lancer", "lanzamiento", "lanci", "hammer", "marteau", "martillo", "martello", "rzut", "lancamentos"]):
+    if any(w in title_norm for w in ["throw", "atma", "winterwurf", "wurf", "lancer", "lanzamiento", "lanci", "hammer", "marteau", "martillo", "martello", "rzut", "lancamentos", "kastmangkamp", "kastemangekamp"]):
         is_main_indoor_champ = is_indoor and any(
-            m in title_norm for m in ["indoor-master", "master-indoor", "halle-und-winterwurf", "hallen-und-winterwurf"]
+            m in title_norm for m in ["indoor-master", "master-indoor", "halle-und-winterwurf", "hallen-und-winterwurf", "halle-winterwurf", "hallen-winterwurf"]
         ) and not any(p in title_norm for p in ["pentathlon", "pentatlo", "pentatlon", "wurf-mehrkampf"])
         if not is_main_indoor_champ:
             return "WINTER-THROWS" if is_indoor else "THROWS"
@@ -560,17 +560,20 @@ def evaluate_change(existing: Optional[dict], incoming: Competition) -> Tuple[st
     in_city = extract_primary_city_slug(incoming.city, incoming.country_name)
 
     # Elle/resmi kaynaktan doğrulanmış kayıtlar (Firestore'da verified=True) kilitlidir:
-    # tarama motoru (AI tahmini dahil) tarih, şehir ve ülke bilgisini hiçbir koşulda değiştiremez.
+    # tarama motoru tarih ve ülke bilgisini değiştiremez; yalnızca mevcut şehir ülke adı yer tutucusuysa ("İspanya" vb.) kesinleşen şehri tamamlayabilir.
     if existing.get("verified") is True:
         incoming.start_date = ex_start or incoming.start_date
         incoming.end_date = ex_end or ex_start or incoming.end_date
-        if raw_ex_city:
-            incoming.city = raw_ex_city
-            incoming.country = existing.get("country", incoming.country)
-            incoming.country_name = existing.get("country_name", incoming.country_name)
+        if ex_city or not in_city:
+            if raw_ex_city:
+                incoming.city = raw_ex_city
+        incoming.country = existing.get("country", incoming.country)
+        incoming.country_name = existing.get("country_name", incoming.country_name)
         incoming.trust_level = max(ex_trust, 3)
         incoming.verified = True
         incoming.content_hash = compute_content_hash(incoming)
+        if not ex_city and in_city:
+            return "LOCATION_CHANGED", True
         return "UNCHANGED", False
 
     # Eğer veritabanındaki kayıt daha yüksek güven seviyesine sahipse (örn. trust_level=3 Resmi PDF/API/OpenTrack),
@@ -598,7 +601,7 @@ def evaluate_change(existing: Optional[dict], incoming: Competition) -> Tuple[st
         not in_city
         and incoming.start_date >= "2027-01-01"
         and (
-            (incoming.country == "IT" and ex_city not in ("como", "ancona"))
+            (incoming.country == "IT" and ex_city not in ("como", "ancona", "taranto", "imperia", "notaresco", "catania"))
             or (incoming.country == "TR" and in_trust >= 3 and incoming.federation == "TAF")
         )
     )

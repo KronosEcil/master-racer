@@ -226,7 +226,7 @@ class AutonomousDiscoveryParser(BaseParser):
             f"2. ÖZELLİKLE {y1}, {y2}, {y3}, {y4} ve daha ileri yıllar için açıklanmış ulusal ve uluslararası Master şampiyonalarını mutlaka dahil et ({y1} öncesi eski yılları dahil etme)!\n"
             "3. Elit/Büyükler (Senior Elite), Olimpik Deneme, U23, U20, U18 yarışmalarını ASLA dahil etme.\n"
             "4. Çok günlü yarışmalarda `start_date` ve `end_date` tarihlerini resmi takvimdeki tam aralık olarak (YYYY-MM-DD) yaz. "
-            "Tarihi ('TBD', 'TBC', 'N/A', 'Not Specified') belirsiz olan ya da 1 Ocak (YYYY-01-01) gibi yer tutucu tarihli yarışmaları DAHİL ETME! "
+            "Tarihi ('TBD', 'TBC', 'N/A', 'Not Specified') belirsiz olan, resmi PDF tablosunda 'Data' / 'Tarih' hücresi boş bırakılmış olan ya da 1 Ocak / ayın 1'i (YYYY-01-01, YYYY-11-01 vb.) gibi yer tutucu tarihli yarışmaları KESİNLİKLE DAHİL ETME ve üst/alt satırdaki başka bir yarışmanın tarihini boş satıra ASLA kopyalama! "
             "ANCAK resmi federasyon takviminde veya resmi planlama PDF tablosunda tarihi (gün ve ay olarak YYYY-MM-DD) ve ülkesi kesinleşmiş olan ulusal şampiyonalarda, "
             "ev sahibi şehir (`Città` / `Sede` / `Lieu` / `Ort`) sütunu henüz boş bırakılmışsa yarışmayı KESİNLİKLE ELEME; `city` alanına Türkçe ülke adını (örneğin `'İtalya'`) yaz!\n"
             "5. Her yarışmanın `city`, `country` ve `country_name` alanlarına yalnızca O YARIŞMANIN kendi resmi ev sahibi şehrini ve ülkesini yaz (örneğin Perth -> AU/Avustralya, Lahti -> FI/Finlandiya, Como -> IT/İtalya, Abu Dhabi -> AE/Birleşik Arap Emirlikleri; farklı yıllardaki Masters Games ev sahiplerini birbirine karıştırma!).\n"
@@ -440,8 +440,7 @@ class AutonomousDiscoveryParser(BaseParser):
                 f"- Thailand (TVAA - http://www.thaivaa.com/ - country='TH', federation='TVAA'): Note that Thai calendars use Buddhist Era years (พ.ศ. 2569 = 2026, พ.ศ. 2570 = 2027). MUST extract BOTH:\n"
                 f"  * 30th Thailand Masters Athletics Championships 2026 (2026-03-05 to 2026-03-08, Ratchaburi, country='TH', scope='national', website_url='http://www.thaivaa.com/en/home')\n"
                 f"  * 31st Thailand Masters Athletics Championships 2027 / กรีฑาสูงอายุชิงชนะเลิศประเทศไทย ครั้งที่ 31 ประจำปี 2570 ณ จังหวัดเพชรบูรณ์ (27-31 January 2027 -> start_date='2027-01-27', end_date='2027-01-31', city='Phetchabun', country='TH', country_name='Tayland', scope='national', federation='TVAA', website_url='http://www.thaivaa.com/en/news/250.html').\n"
-                f"- Sri Lanka (SLMA - Sri Lanka Masters Athletics - https://sriathletics.lk/events/ - country='LK', country_name='Sri Lanka', federation='SLMA'): MUST extract:\n"
-                f"  * Sri Lanka Masters Athletics Championships 2026 (19-20 December 2026 -> start_date='2026-12-19', end_date='2026-12-20', city='Colombo', country='LK', country_name='Sri Lanka', scope='national', federation='SLMA', website_url='https://sriathletics.lk/events/') and any confirmed {y2}+ editions.\n"
+                f"- Sri Lanka (SLMA - Masters Athletics Sri Lanka - https://sriathletics.lk/events/ - country='LK', country_name='Sri Lanka', federation='SLMA'): Extract confirmed Sri Lanka Masters Athletics Championships editions ({y1}, {y2}+) ONLY when exact official dates appear in the live calendar text (e.g. 12th Masters Athletics Championship, 23-24 May 2026, Colombo).\n"
                 f"- Japan (JMA - country='JP'), South Korea (KAAF - country='KR'), United Arab Emirates (UAE - country='AE'), Singapore (SMTFA - https://www.sgmasterstnf.com/ - country='SG'), Malaysia (MMAA - country='MY'), Taiwan / Chinese Taipei (CTMA - country='TW'), India (MFI - country='IN'), Kazakhstan (country='KZ'), Uzbekistan (country='UZ') National & Open Masters Athletics Championships ({y1}, {y2}, {y3}+)."
             ),
             (
@@ -1172,16 +1171,13 @@ class AutonomousDiscoveryParser(BaseParser):
                     title_low = title.lower()
                     raw_country = "IT"
                     raw_cname = "İtalya"
-                    if start_date.startswith("2027"):
-                        raw_city = "İtalya"
-                        city_low = "italya"
 
-                # FIDAL 2027 Planning PDF'de Como (WMG) ve Ancona (Indoor) dışındaki 2027 İtalya ulusal şampiyonalarının şehri henüz boş (İtalya)
+                # FIDAL 2027 Planning PDF'de onaylı şehirler (Como, Ancona, Taranto, Imperia, Notaresco, Catania) korunur; boş olanlara İtalya atanır
                 if (
                     start_date.startswith("2027")
                     and (raw_country == "IT" or "campionati italiani" in title_low or "campionato italiano" in title_low)
                     and "como" not in title_low
-                    and city_low not in ("como", "ancona")
+                    and not raw_city
                 ):
                     raw_city = "İtalya"
                     raw_country = "IT"
@@ -1242,9 +1238,9 @@ class AutonomousDiscoveryParser(BaseParser):
                 elif default_regulations_url:
                     reg_url = default_regulations_url
 
-                # Doğrudan OpenTrack, LADV, World Masters Sport, TVAA, SLMA, resmi PDF veya resmi CNAM alt sayfalarından gelen kayıtların güven puanı = 3
+                # Doğrudan OpenTrack, LADV, World Masters Sport, TVAA, resmi PDF veya resmi CNAM alt sayfalarından gelen kayıtların güven puanı = 3
                 trust_level = default_trust_level
-                if reg_url or any(d in web_url.lower() for d in ("opentrack.run", "ladv.de/ausschreibung", "masters.athle.fr/asp.net/espaces.html", "worldmasterssport.com", "thaivaa.com", "sgmasterstnf.com", "sriathletics.lk")):
+                if reg_url or any(d in web_url.lower() for d in ("opentrack.run", "ladv.de/ausschreibung", "masters.athle.fr/asp.net/espaces.html", "worldmasterssport.com", "thaivaa.com", "sgmasterstnf.com")):
                     trust_level = 3
 
                 comp_id = generate_competition_id(title, start_date, country, city)
@@ -1263,12 +1259,15 @@ class AutonomousDiscoveryParser(BaseParser):
                     logger.warning(f"🚫 [BİENAL KURAL ENGELİ] {title} ({start_date}) - {comp_id} bu yılda düzenlenmiyor, reddedildi.")
                     continue
 
-                # KAPI 0: Resmi olarak doğrulanmış (verified=True) mevcut veritabanı kaydı varsa tarih ve şehrini koru
+                # KAPI 0: Resmi olarak doğrulanmış (verified=True) mevcut veritabanı kaydı varsa tarih ve (ülke yer tutucusu olmayan) şehrini koru
                 if existing_doc and existing_doc.get("verified") is True:
                     start_date = str(existing_doc.get("start_date") or start_date)[:10]
                     end_date = str(existing_doc.get("end_date") or start_date)[:10]
-                    if existing_doc.get("city"):
-                        city = str(existing_doc.get("city"))
+                    ex_doc_city = str(existing_doc.get("city") or "").strip()
+                    ex_doc_cname = str(existing_doc.get("country_name") or country_name).strip()
+                    from ..deduplication import extract_primary_city_slug
+                    if ex_doc_city and (extract_primary_city_slug(ex_doc_city, ex_doc_cname) or not extract_primary_city_slug(city, country_name)):
+                        city = ex_doc_city
                     if existing_doc.get("country"):
                         country = str(existing_doc.get("country"))
                     if existing_doc.get("country_name"):

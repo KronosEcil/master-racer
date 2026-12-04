@@ -269,37 +269,6 @@ def run_scraper(dry_run: bool = False, export_path: Optional[str] = None):
                         logger.info("✨ [KAYIT ONARILDI] it-2027-masterlar-throws -> Campionati Italiani Pentathlon dei Lanci Master Estivo (2027-10-23..2027-10-24)")
                     except Exception as e:
                         logger.error(f"Firestore güncelleme hatası ({doc_id}): {e}")
-                elif doc_id == "it-2027-masterlar-indoor-combinees":
-                    target_title = "İtalya Masterlar Salon Çoklu Branşlar ve Kış Atmaları Şampiyonası"
-                    if title != target_title or city != "İtalya":
-                        try:
-                            title = target_title
-                            city = "İtalya"
-                            db.collection(ScraperConfig.FIRESTORE_COLLECTION).document(doc_id).update({
-                                "title": title,
-                                "city": city,
-                                "date_changed": False,
-                                "location_changed": False,
-                            })
-                            doc_data["title"] = title
-                            doc_data["city"] = city
-                            logger.info("✨ [KAYIT ONARILDI] it-2027-masterlar-indoor-combinees -> İtalya Masterlar Salon Çoklu Branşlar ve Kış Atmaları Şampiyonası (İtalya)")
-                        except Exception as e:
-                            logger.error(f"Firestore güncelleme hatası ({doc_id}): {e}")
-                elif country == "IT" and s_date.startswith("2027") and doc_id not in ("europe-2027-wmg", "it-2027-masterlar-salon") and city != "İtalya":
-                    try:
-                        city = "İtalya"
-                        db.collection(ScraperConfig.FIRESTORE_COLLECTION).document(doc_id).update({
-                            "city": "İtalya",
-                            "location_changed": False,
-                            "date_changed": False,
-                        })
-                        doc_data["city"] = "İtalya"
-                        doc_data["location_changed"] = False
-                        doc_data["date_changed"] = False
-                        logger.info(f"✨ [2027 İTALYA ŞEHİR TEMİZLENDİ] {doc_id} -> İtalya (Resmi PDF'de şehir henüz boş)")
-                    except Exception as e:
-                        logger.error(f"Firestore güncelleme hatası ({doc_id}): {e}")
 
                 canon_id = generate_competition_id(title, s_date, country, city)
 
