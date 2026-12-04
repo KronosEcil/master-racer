@@ -592,15 +592,17 @@ def evaluate_change(existing: Optional[dict], incoming: Competition) -> Tuple[st
         incoming.content_hash = compute_content_hash(incoming)
 
     # Mevcut kayıtta geçerli bir şehir varken yeni gelen kayıtta şehir belirtilmemişse mevcut konumu koru
-    # ANCAK 2027+ İtalya (FIDAL Planning PDF) gibi resmi tabloda şehri henüz açıklanmamış (in_city == "")
-    # ve mevcut kaydı verified=False olan yarışmalarda eski yıldan kalan hatalı şehri koruma!
-    is_unconfirmed_2027_it_city = (
-        incoming.country == "IT"
-        and incoming.start_date.startswith("2027")
-        and not in_city
-        and ex_city not in ("como", "ancona")
+    # ANCAK 2027+ İtalya (FIDAL Planning PDF) veya TAF Resmi PDF (trust_level=3, YBD) gibi resmi tabloda şehri
+    # henüz açıklanmamış (in_city == "") ve mevcut kaydı verified=False olan yarışmalarda eski taslak şehrini koruma!
+    is_unconfirmed_future_pdf_city = (
+        not in_city
+        and incoming.start_date >= "2027-01-01"
+        and (
+            (incoming.country == "IT" and ex_city not in ("como", "ancona"))
+            or (incoming.country == "TR" and in_trust >= 3 and incoming.federation == "TAF")
+        )
     )
-    if ex_city and not in_city and not is_unconfirmed_2027_it_city:
+    if ex_city and not in_city and not is_unconfirmed_future_pdf_city:
         incoming.city = existing.get("city", incoming.city)
         incoming.country = existing.get("country", incoming.country)
         incoming.country_name = existing.get("country_name", incoming.country_name)

@@ -175,14 +175,17 @@ class AutonomousDiscoveryParser(BaseParser):
                 resp = self.session.get(pdf_url, timeout=20)
                 if resp.status_code == 200 and len(resp.content) > 1000:
                     pdf_b64 = base64.b64encode(resp.content).decode("utf-8")
+                    taf_pdf_text = self._extract_pdf_text(resp.content, max_chars=28000)
                     prompt = (
                         "Bu Türkiye Atletizm Federasyonu (TAF - https://taf.org.tr) resmi faaliyet takvimi PDF belgesinin TÜM sayfalarını satır satır incele.\n"
                         "KURAL 1: Tablodaki 'Yaş Grubu' sütununu ve yarışma adını kontrol et. Yaş Grubu sütununda 'Master' / 'Masterlar' yazan "
                         "veya yarışma adında 'Master' / 'Masterlar' / 'Masterler' geçen TÜM yarışmaları (Salon Şampiyonası, Açık Saha/Pist Şampiyonası, "
                         "Kros Şampiyonası, Atmalar Kupası, Mesafeler ve Atmalar Kupası, Yürüyüş, Yol Koşusu, Balkan/Avrupa Şampiyonası vb.) eksiksiz çıkar.\n"
-                        "KURAL 2: Yaş Grubu sadece 'B' (Büyükler), 'U23', 'U20', 'U18', 'U16', 'U14' olan yarışmaları "
+                        "KURAL 2: Aynı gün ve aynı şehirde hem 'Masterler Atmalar Kupası' hem 'Masterler Mesafeler Kupası' alt alta yer alıyorsa "
+                        "ikisini tek kayıtta 'Masterler Atmalar ve Mesafeler Kupası' başlığıyla birleştir.\n"
+                        "KURAL 3: Yaş Grubu sadece 'B' (Büyükler), 'U23', 'U20', 'U18', 'U16', 'U14' olan yarışmaları "
                         "(Salon Olimpik Deneme, Olimpik Deneme, TOHM, SEM, Okullar, Kulüpler Ligi vb.) KESİNLİKLE DAHİL ETME!\n"
-                        "KURAL 3: Eğer Yaş Grubu sütununda 'Master' yazıyor ancak yarışma adında 'Masterlar' kelimesi geçmiyorsa "
+                        "KURAL 4: Eğer Yaş Grubu sütununda 'Master' yazıyor ancak yarışma adında 'Masterlar' kelimesi geçmiyorsa "
                         "`title` alanının sonuna '(Masterlar)' ibaresini ekle.\n"
                         "Sadece geçerli bir JSON dizisi (array) döndür, başka hiçbir açıklama yazma:\n"
                         '[{"title": "Takvimdeki Resmi Yarışma Adı", "start_date": "YYYY-MM-DD", "end_date": "YYYY-MM-DD", '
@@ -195,11 +198,15 @@ class AutonomousDiscoveryParser(BaseParser):
                         {"text": prompt},
                     ]
                     items = self._call_gemini_json(api_key, parts)
+                    if not items and taf_pdf_text:
+                        fallback_parts = [{"text": f"{prompt}\n\n=== [TAF RESMİ PDF METNİ: {pdf_url}] ===\n{taf_pdf_text}"}]
+                        items = self._call_external_llm_fallback(fallback_parts)
                     converted = self._convert_gemini_items(
                         items,
                         default_url="https://taf.org.tr",
                         default_trust_level=3,
                         default_regulations_url=pdf_url,
+                        live_digest=taf_pdf_text,
                     )
                     logger.info(f"[Gemini-AI] TAF Resmi PDF takviminden {len(converted)} Master yarışması çıkarıldı.")
                     results.extend(converted)
@@ -1268,8 +1275,10 @@ class AutonomousDiscoveryParser(BaseParser):
                         country_name = str(existing_doc.get("country_name"))
                     trust_level = 3
                     is_verified = True
-                elif yr > min_year:
+                elif yr > min_year and trust_level < 3:
                     # KAPI 2: 52 Hafta (363-366 Gün) AI Tarih Kaydırma / Tahmin Engeli
+                    # (Not: trust_level=3 olan doğrudan resmi PDF / OpenTrack kayıtları muaf tutulur; örn. TAF resmi PDF'inde
+                    # 2026-01-31 sonrası 2027-01-30 tam 364 gün olsa da resmi takvim belgesinden geldiği için engellenmez!)
                     prev_id = comp_id.replace(f"-{yr}-", f"-{yr - 1}-")
                     prev_doc = self.existing_comps.get(prev_id)
                     if prev_doc and prev_doc.get("start_date"):
@@ -1277,7 +1286,8 @@ class AutonomousDiscoveryParser(BaseParser):
                             d_curr = date.fromisoformat(start_date)
                             d_prev = date.fromisoformat(str(prev_doc.get("start_date"))[:10])
                             day_diff = (d_curr - d_prev).days
-                            if day_diff in (363, 364, 365, 366) and start_date not in digest_lower and str(yr) not in web_url.lower():
+                            has_yr_in_urls = str(yr) in web_url.lower() or str(yr) in (reg_url or "").lower()
+                            if day_diff in (363, 364, 365, 366) and start_date not in digest_lower and not has_yr_in_urls:
                                 logger.warning(
                                     f"🚫 [52-HAFTA TAHMİN ENGELİ] {title} ({start_date}) önceki yıl ({prev_doc.get('start_date')}) "
                                     f"+ {day_diff} gün kaydırılarak tahmin edilmiş, reddedildi."
