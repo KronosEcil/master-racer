@@ -60,6 +60,7 @@ CITY_ALIAS_MAP = {
     "sofya": "sofia",
     "budapeste": "budapest",
     "yas": "iasi",
+    "nijvel": "nivelles",
 }
 
 
@@ -197,7 +198,7 @@ def _detect_discipline_subtype(title_norm: str) -> str:
         return "10000M-TRACK"
     if any(w in title_norm for w in ["milla", "1-mile", "mile-road", "road-mile"]):
         return "1M-ROAD"
-    if any(w in title_norm for w in ["half-marathon", "halbmarathon", "meia-maratona", "media-maraton", "maratonina", "semi-marathon", "mezza-maratona", "21k"]):
+    if any(w in title_norm for w in ["half-marathon", "halbmarathon", "halve-marathon", "meia-maratona", "media-maraton", "maratonina", "semi-marathon", "mezza-maratona", "21k"]):
         return "HALF-MARATHON"
     if any(w in title_norm for w in ["road-relay", "relais-sur-route", "strassenstaffel"]) or ("relay" in title_norm and "road" in title_norm):
         return "ROAD-RELAY"
@@ -305,7 +306,8 @@ def get_canonical_key(title_or_comp: Any, start_date: str = "", country: str = "
                 "nk-indoor", "sm-hallit", "sm-kilpailut", "sm-yleisurheilu", "sm-maasto",
                 "masters-outdoor", "masters-indoor", "ism-veteraner", "sm-veteraner",
                 "nm-veteraner", "nm-masters", "dm-masters", "mcr-veteranu", "mcr-a-msr",
-                "mistrovstvi", "majstrovstva", "bk-cb-masters", "cds-master", "c-d-s"
+                "mistrovstvi", "majstrovstva", "bk-cb-masters", "bk-indoor", "bk-masters",
+                "bk-halve", "bk-marathon", "bk-veldlopen", "cds-master", "c-d-s"
             ]
         )
         and not any(

@@ -249,6 +249,8 @@ class AutonomousDiscoveryParser(BaseParser):
                 {"INT", "WORLD", "EUROPE", "BALKAN"},
                 [
                     "https://european-masters-athletics.org/championships/",
+                    f"https://european-masters-athletics.org/ema-league-{y1}/",
+                    f"https://european-masters-athletics.org/ema-league-{y2}/",
                     "https://ema.opentrack.run/",
                     "https://balkanmasters.com/",
                     "https://world-masters-athletics.org/championships/",
@@ -303,6 +305,11 @@ class AutonomousDiscoveryParser(BaseParser):
                     "https://ladv.de/ausschreibungen",
                     "https://www.leichtathletik.de/wettkaempfe/termine",
                     "https://www.oelv.at/de/wettkaempfe/kalender",
+                    "https://www.atletiek.nl/wedstrijdsport/wedstrijden/nederlandse-kampioenschappen/",
+                    "https://www.atletiek.nl/toernooien/nk-indoor-masters-meerkamp/",
+                    "https://www.atletiek.be/admin/storage/main/federale-kalender-winter-2026-2027-v-20261120.pdf",
+                    "https://www.atletiek.be/admin/storage/main/federale-kalender-zomer-2027-20261120.pdf",
+                    "https://swissmastersathletics.ch/",
                 ],
                 [
                     f"Championnats de France Masters {y1} {y2} {y3} salle piste lancers marche cross site:masters.athle.fr OR site:athle.fr",
@@ -323,6 +330,7 @@ class AutonomousDiscoveryParser(BaseParser):
                     "https://www.fidal.it/content/Norme-e-Regolamenti/111218",
                     "https://www.fidal-lombardia.it/index.php?option=com_content&view=article&id=17812:campionati-italiani-2027-ufficiali-date-e-minimi&catid=19&Itemid=438&lang=it",
                     "https://atletismorfea.es/calendario",
+                    "https://fpatletismo.pt/calendario-anual/",
                 ],
                 [
                     f"Campionati Italiani Master {y1} {y2} {y3} Indoor Pista Pentathlon Lanci Prove Multiple Mezza Maratona fidal",
@@ -394,7 +402,9 @@ class AutonomousDiscoveryParser(BaseParser):
                 [
                     "https://www.usatf.org/programs/masters",
                     "https://www.usatf.org/events",
-                    "https://canadianmasters.ca/events/",
+                    "https://www.athletics.ca/",
+                    "https://www.ultrathrow.com/events",
+                    "https://calgarytrackcouncil.com/",
                     "https://www.australianmastersathletics.org.au/events/",
                     "https://nzmastersathletics.org.nz/events/",
                     "https://oceaniamastersathletics.org/",
@@ -610,8 +620,9 @@ class AutonomousDiscoveryParser(BaseParser):
             "masters-games", "next-masters-games", "all-masters-games", "schedule", "programme"
         )
         calendar_pdf_keywords = (
-            "planning", "calendario", "calendar", "kalender", "handbook", "bulletin",
-            "takvim", "fixtures", "meisterschaft", "calendrier", "attivit", "schedule", "ama"
+            "planning", "calendario", "calendar", "kalender", "kalendarz", "handbook", "bulletin",
+            "takvim", "fixtures", "meisterschaft", "kampioenschap", "federale-kalender",
+            "calendrier", "attivit", "schedule", "termin", "anual", "nacional", "ama"
         )
         excluded_pdf_keywords = (
             "minimi", "quote", "modulo", "modulistica", "affiliazion", "tesserament",
@@ -685,7 +696,7 @@ class AutonomousDiscoveryParser(BaseParser):
                 text_block = "\n".join(lines)
                 if "Les Espaces Structures" in text_block:
                     text_block = text_block.split("Les Espaces Structures")[0].strip()
-                text_block = text_block[:per_url_limit]
+                text_block = self._smart_trim_calendar_text(text_block, per_url_limit)
                 if text_block:
                     html_chunks.append(f"=== [RESMİ TAKVİM SAYFASI: {url}] ===\n{text_block}")
             except Exception as e:
@@ -729,6 +740,33 @@ class AutonomousDiscoveryParser(BaseParser):
         # PDF takvim belgelerini HTML sayfalardan ÖNCE yerleştir ki karakter sınırında asla kesilmesin
         combined = "\n\n".join(search_chunks + pdf_chunks + html_chunks)
         return combined[:max_total_chars]
+
+    @staticmethod
+    def _smart_trim_calendar_text(text_block: str, max_chars: int = 11000) -> str:
+        """
+        Uzun genel federasyon takvim sayfalarında (örn. Athletics Ireland, FPA Portekiz, Atletiekunie)
+        Master/Veteran satırları sayfanın alt kısımlarında (Mart-Aralık) yer aldığında kesilmesini önler.
+        """
+        if len(text_block) <= max_chars:
+            return text_block
+        lines = text_block.splitlines()
+        master_kws = (
+            "master", "veteran", "vétéran", "senioren", "szenior", "35+", "saul", "vsm", "ivsm",
+            "bmaf", "imaa", "anav", "pzlam", "ema", "wma", "bamac", "emacs", "emaci", "nccma"
+        )
+        keep_indices = set()
+        for i, ln in enumerate(lines):
+            low = ln.lower()
+            if any(k in low for k in master_kws):
+                for j in range(max(0, i - 2), min(len(lines), i + 3)):
+                    keep_indices.add(j)
+        if not keep_indices:
+            return text_block[:max_chars]
+        head_budget = max_chars // 3
+        head_part = text_block[:head_budget]
+        matched_lines = [lines[idx] for idx in sorted(keep_indices)]
+        tail_part = "\n".join(matched_lines)[: max_chars - len(head_part) - 40]
+        return f"{head_part}\n...[MASTER SATIRLARI]...\n{tail_part}"
 
     @staticmethod
     def _extract_pdf_text(pdf_bytes: bytes, max_chars: int = 9000) -> str:
@@ -1276,8 +1314,8 @@ class AutonomousDiscoveryParser(BaseParser):
                     is_verified = True
                 elif yr > min_year and trust_level < 3:
                     # KAPI 2: 52 Hafta (363-366 Gün) AI Tarih Kaydırma / Tahmin Engeli
-                    # (Not: trust_level=3 olan doğrudan resmi PDF / OpenTrack kayıtları muaf tutulur; örn. TAF resmi PDF'inde
-                    # 2026-01-31 sonrası 2027-01-30 tam 364 gün olsa da resmi takvim belgesinden geldiği için engellenmez!)
+                    # (Not: Ulusal şampiyonalar gerçekten her yıl aynı hafta sonunda [364 gün ara ile] yapılabildiğinden,
+                    # canlı resmi sayfa metninde hedef yıl VE gün numarası açıkça geçiyorsa gerçek takvim kaydıdır, engellenmez!)
                     prev_id = comp_id.replace(f"-{yr}-", f"-{yr - 1}-")
                     prev_doc = self.existing_comps.get(prev_id)
                     if prev_doc and prev_doc.get("start_date"):
@@ -1286,7 +1324,12 @@ class AutonomousDiscoveryParser(BaseParser):
                             d_prev = date.fromisoformat(str(prev_doc.get("start_date"))[:10])
                             day_diff = (d_curr - d_prev).days
                             has_yr_in_urls = str(yr) in web_url.lower() or str(yr) in (reg_url or "").lower()
-                            if day_diff in (363, 364, 365, 366) and start_date not in digest_lower and not has_yr_in_urls:
+                            day_num_chk = str(int(start_date[8:10]))
+                            has_live_day_proof = (
+                                start_date in digest_lower
+                                or (str(yr) in digest_lower and re.search(rf"\b0?{day_num_chk}\b", digest_lower) is not None)
+                            )
+                            if day_diff in (363, 364, 365, 366) and not has_live_day_proof and not has_yr_in_urls:
                                 logger.warning(
                                     f"🚫 [52-HAFTA TAHMİN ENGELİ] {title} ({start_date}) önceki yıl ({prev_doc.get('start_date')}) "
                                     f"+ {day_diff} gün kaydırılarak tahmin edilmiş, reddedildi."
@@ -1298,18 +1341,12 @@ class AutonomousDiscoveryParser(BaseParser):
                     # KAPI 3: Canlı Metin (live_digest) Kanıt Kontrolü
                     # Gelecek yıl (2027+) için üretilen bir kaydın yılı ve gün/şehir bilgisinin indirilen resmi metinde geçmesi şarttır
                     if digest_lower:
+                        from ..deduplication import extract_primary_city_slug
                         yr_str = str(yr)
                         buddhist_yr_str = str(yr + 543)  # Tayland Budist Takvimi (örn. 2027 -> 2570)
                         day_num = str(int(start_date[8:10]))
                         city_tok = city.lower().split(",")[0].split("/")[0].strip()[:4]
-                        is_country_city = (
-                            not raw_city
-                            or city.lower() == country_name.lower()
-                            or city.lower() in {
-                                "italya", "italia", "italy", "ispanya", "espana", "españa", "spain",
-                                "portekiz", "portugal", "fransa", "france", "almanya", "germany", "deutschland"
-                            }
-                        )
+                        is_country_city = not raw_city or not extract_primary_city_slug(city, country_name)
                         has_year = (yr_str in digest_lower) or (country == "TH" and buddhist_yr_str in digest_lower)
                         has_iso_or_url = (
                             (start_date in digest_lower)
